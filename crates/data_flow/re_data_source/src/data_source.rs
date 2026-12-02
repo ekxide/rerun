@@ -436,8 +436,11 @@ impl LogDataSource {
                                 let transport_msg =
                                     re_protos::log_msg::v1alpha1::LogMsg::decode(bytes)?;
 
-                                let msg =
+                                let mut msg =
                                     transport_msg.to_application((&mut app_id_injector, None))?;
+
+                                // Timestamp: The message has been received and decoded.
+                                msg.track_latency(re_sorbet::LatencyLocation::IPCDecode);
 
                                 if tx.send(msg.into()).is_err() {
                                     // Viewer no longer wants the data.

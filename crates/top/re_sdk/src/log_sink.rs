@@ -689,11 +689,21 @@ impl Iceoryx2Sink {
 
         Ok(Self { publisher })
     }
+
+    fn default_batcher_config(&self) -> ChunkBatcherConfig {
+        ChunkBatcherConfig::LOW_LATENCY
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl LogSink for Iceoryx2Sink {
-    fn send(&self, log_msg: LogMsg) {
+    fn send(&self, mut log_msg: LogMsg) {
+        // Timestamp: The message reached the transport sink.
+        log_msg.track_latency(re_sorbet::LatencyLocation::GrpcSink);
+
+        // Timestamp: Start of transport encoding.
+        log_msg.track_latency(re_sorbet::LatencyLocation::IPCEncode);
+
         // Convert the application message to Rerun's protobuf transport representation.
         let transport_msg = match log_msg.to_transport(re_log_encoding::rrd::Compression::Off) {
             Ok(msg) => msg,
