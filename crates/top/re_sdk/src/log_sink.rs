@@ -695,7 +695,7 @@ impl Iceoryx2Sink {
 impl LogSink for Iceoryx2Sink {
     fn send(&self, log_msg: LogMsg) {
         // Convert the application message to Rerun's protobuf transport representation.
-        let transport_msg = match log_msg.to_transport(re_log_encoding::rrd::Compression::LZ4) {
+        let transport_msg = match log_msg.to_transport(re_log_encoding::rrd::Compression::Off) {
             Ok(msg) => msg,
             Err(err) => {
                 re_log::error!("Failed to convert LogMsg to transport format: {err}");
