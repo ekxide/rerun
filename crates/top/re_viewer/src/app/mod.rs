@@ -134,7 +134,7 @@ pub struct App {
 
     #[cfg(target_arch = "wasm32")]
     open_files_promise: Option<PendingFilePromise>,
-
+    latency_benchmark_active: bool,
     chunk_latency_measurements: Vec<ChunkLatencyMeasurement>,
 
     /// What is serialized
@@ -543,6 +543,7 @@ impl App {
             profile_capture: None,
 
             text_log_rx,
+            latency_benchmark_active: true,
             chunk_latency_measurements: Vec::new(),
             component_ui_registry,
             component_fallback_registry,
