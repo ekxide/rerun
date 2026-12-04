@@ -1,10 +1,12 @@
 //! The example from our Getting Started page.
 
 use std::f32::consts::TAU;
+use std::thread;
 use std::time::Duration;
 
 use itertools::Itertools as _;
 use rand::Rng as _;
+use rerun::RecordingStream;
 use rerun::demo_util::{bounce_lerp, color_spiral};
 use rerun::external::glam;
 
@@ -13,12 +15,17 @@ const NUM_POINTS: usize = 100;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     rerun::external::re_log::setup_logging();
 
-    //let rec = rerun::RecordingStreamBuilder::new("rerun_example_dna_abacus").spawn()?;
+    let iceoryx2_sink: bool = false;
 
-    let rec = rerun::RecordingStreamBuilder::new("rerun_example_dna_abacus").buffered()?;
-    //Iceoryx2 Sink set for the recordstream
-    rec.set_sink(Box::new(rerun::sink::Iceoryx2Sink::new()?));
+    let rec: RecordingStream;
 
+    if iceoryx2_sink == false {
+        rec = rerun::RecordingStreamBuilder::new("rerun_example_dna_abacus").spawn()?;
+    } else {
+        rec = rerun::RecordingStreamBuilder::new("rerun_example_dna_abacus").buffered()?;
+        //Iceoryx2 Sink set for the recordstream
+        rec.set_sink(Box::new(rerun::sink::Iceoryx2Sink::new()?));
+    }
     //std::thread::sleep(Duration::from_secs(5));
 
     let (points1, colors1) = color_spiral(NUM_POINTS, 2.0, 0.02, 0.0, 0.1);
@@ -54,7 +61,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for i in 0..400 {
         let time = i as f32 * 0.01;
-
         rec.set_duration_secs("stable_time", time as f64);
 
         let times = offsets.iter().map(|offset| time + offset).collect_vec();
