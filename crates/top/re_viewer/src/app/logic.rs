@@ -1,5 +1,6 @@
 use std::str::FromStr as _;
 
+use crate::latency_benchmark::ChunkLatencyMeasurement;
 use ahash::HashMap;
 use re_entity_db::LogSource;
 use re_log_channel::{
@@ -8,6 +9,7 @@ use re_log_channel::{
 };
 use re_log_msg::{LogMsg, TableMsg};
 use re_log_types::{StoreId, StoreKind};
+use re_sorbet::LatencyLocation;
 use re_viewer_context::{
     Item, Route, StoreHub, SystemCommand, SystemCommandSender as _, TableStore,
 };
@@ -307,6 +309,56 @@ impl App {
         match entity_db_add_result {
             Ok(store_events) => {
                 self.process_store_events_for_db(store_hub, store_id, &store_events);
+
+                if let LogMsg::ArrowMsg(_, arrow_msg) = msg {
+                    let ingest_ns = web_time::SystemTime::now()
+                        .duration_since(web_time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_nanos();
+
+                    let chunk = arrow_msg.batch.as_ref();
+
+                    let (_, row_id_array) = chunk.row_id_column();
+
+                    let Some(log_ns) = re_chunk::RowId::slice_from_arrow(row_id_array)
+                        .iter()
+                        .map(|row_id| row_id.nanos_since_epoch())
+                        .min()
+                    else {
+                        return;
+                    };
+
+                    let chunk_creation_ns = chunk.chunk_id().nanos_since_epoch();
+
+                    let latency = chunk.latency_metadata();
+
+                    let timestamp = |location| {
+                        latency
+                            .get(&location)
+                            .and_then(|time| time.duration_since(web_time::UNIX_EPOCH).ok())
+                            .map(|duration| duration.as_nanos())
+                    };
+
+                    let sink_ns = timestamp(LatencyLocation::GrpcSink);
+                    let ipc_encode_ns = timestamp(LatencyLocation::IPCEncode);
+                    let ipc_decode_ns = timestamp(LatencyLocation::IPCDecode);
+
+                    let measurement = ChunkLatencyMeasurement {
+                        store_id: store_id.clone(),
+                        chunk_id: chunk.chunk_id(),
+
+                        log_ns: u128::from(log_ns),
+                        chunk_creation_ns: u128::from(chunk_creation_ns),
+                        sink_ns,
+                        ipc_encode_ns,
+                        ipc_decode_ns,
+                        ingest_ns,
+                    };
+
+                    println!("{:?}", measurement);
+
+                    self.chunk_latency_measurements.push(measurement);
+                }
             }
 
             Err(err) => {

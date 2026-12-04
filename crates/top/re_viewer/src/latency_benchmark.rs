@@ -1,6 +1,6 @@
 use re_chunk::ChunkId;
 use re_log_types::StoreId;
-
+#[derive(Debug)]
 pub(crate) struct ChunkLatencyMeasurement {
     pub store_id: StoreId,
     pub chunk_id: ChunkId,
