@@ -1,5 +1,7 @@
 use re_chunk::ChunkId;
 use re_log_types::StoreId;
+use std::fs::File;
+use std::io::{self, Write};
 
 #[derive(Debug)]
 pub(crate) struct ChunkLatencyMeasurement {
@@ -116,5 +118,43 @@ impl BenchmarkStatistics {
             viewer_ingest: calculate(ChunkLatencyMeasurement::viewer_ingest_latency_ns),
             end_to_end: calculate(ChunkLatencyMeasurement::end_to_end_latency_ns),
         }
+    }
+    pub fn export_csv(&self, path: &str) -> io::Result<()> {
+        let mut file = File::create(path)?;
+
+        writeln!(
+            file,
+            "metric,count,min_ns,max_ns,mean_ns,median_ns,std_dev_ns"
+        )?;
+
+        let metrics = [
+            ("batch", &self.batch),
+            ("chunk_to_sink", &self.chunk_to_sink),
+            ("sink_to_encode", &self.sink_to_encode),
+            ("encode_to_decode", &self.encode_to_decode),
+            ("sink_to_decode", &self.sink_to_decode),
+            ("viewer_ingest", &self.viewer_ingest),
+            ("end_to_end", &self.end_to_end),
+        ];
+
+        for (name, statistics) in metrics {
+            if let Some(stats) = statistics {
+                writeln!(
+                    file,
+                    "{},{},{},{},{},{},{}",
+                    name,
+                    stats.count,
+                    stats.min_ns,
+                    stats.max_ns,
+                    stats.mean_ns,
+                    stats.median_ns,
+                    stats.std_dev_ns,
+                )?;
+            } else {
+                writeln!(file, "{},0,,,,,", name)?;
+            }
+        }
+
+        Ok(())
     }
 }
