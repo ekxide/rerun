@@ -28,6 +28,7 @@ use re_viewer_context::{
 use crate::app_blueprint::{AppBlueprint, PanelStateOverrides};
 use crate::background_tasks::BackgroundTasks;
 use crate::event::ViewerEventDispatcher;
+use crate::latency_benchmark::ChunkLatencyMeasurement;
 use crate::latency_tracker::ServerLatencyTrackers;
 use crate::startup_options::StartupOptions;
 use crate::{AppState, command_palette::CommandPaletteAction};
@@ -133,6 +134,8 @@ pub struct App {
 
     #[cfg(target_arch = "wasm32")]
     open_files_promise: Option<PendingFilePromise>,
+
+    chunk_latency_measurements: Vec<ChunkLatencyMeasurement>,
 
     /// What is serialized
     pub(crate) state: AppState,
@@ -540,6 +543,7 @@ impl App {
             profile_capture: None,
 
             text_log_rx,
+            chunk_latency_measurements: Vec::new(),
             component_ui_registry,
             component_fallback_registry,
             rx_log: Default::default(),
