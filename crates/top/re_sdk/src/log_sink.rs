@@ -689,10 +689,6 @@ impl Iceoryx2Sink {
 
         Ok(Self { publisher })
     }
-
-    fn default_batcher_config(&self) -> ChunkBatcherConfig {
-        ChunkBatcherConfig::LOW_LATENCY
-    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -748,5 +744,9 @@ impl LogSink for Iceoryx2Sink {
         // Samples are published synchronously in `send()`, so there is no
         // additional outgoing buffer to flush.
         Ok(())
+    }
+
+    fn default_batcher_config(&self) -> ChunkBatcherConfig {
+        ChunkBatcherConfig::LOW_LATENCY
     }
 }
