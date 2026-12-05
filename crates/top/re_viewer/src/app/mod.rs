@@ -28,7 +28,7 @@ use re_viewer_context::{
 use crate::app_blueprint::{AppBlueprint, PanelStateOverrides};
 use crate::background_tasks::BackgroundTasks;
 use crate::event::ViewerEventDispatcher;
-use crate::latency_benchmark::ChunkLatencyMeasurement;
+use crate::latency_benchmark::{BenchmarkStatistics, ChunkLatencyMeasurement};
 use crate::latency_tracker::ServerLatencyTrackers;
 use crate::startup_options::StartupOptions;
 use crate::{AppState, command_palette::CommandPaletteAction};
@@ -234,6 +234,12 @@ impl App {
             crate::register_text_log_receiver(),
             command_channel(),
         )
+    }
+
+    pub(crate) fn export_latency_benchmark(&self, path: &str) -> std::io::Result<()> {
+        let statistics = BenchmarkStatistics::from_measurements(&self.chunk_latency_measurements);
+
+        statistics.export_csv(path)
     }
 
     /// Create a viewer that receives new log messages over time

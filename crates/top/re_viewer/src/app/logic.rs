@@ -316,47 +316,56 @@ impl App {
                         .as_nanos();
                     if let LogMsg::ArrowMsg(_, arrow_msg) = msg {
                         let chunk = arrow_msg.batch.as_ref();
+                        let entity_path = chunk.entity_path().to_string();
 
-                        let (_, row_id_array) = chunk.row_id_column();
+                        if entity_path.trim_start_matches('/') == "benchmark/stop" {
+                            self.latency_benchmark_active = false;
 
-                        let Some(log_ns) = re_chunk::RowId::slice_from_arrow(row_id_array)
-                            .iter()
-                            .map(|row_id| row_id.nanos_since_epoch())
-                            .min()
-                        else {
-                            return;
-                        };
+                            if let Err(err) = self.export_latency_benchmark("benchmark.csv") {
+                                re_log::error!("Failed to export benchmark: {err}");
+                            }
+                        } else {
+                            let (_, row_id_array) = chunk.row_id_column();
 
-                        let chunk_creation_ns = chunk.chunk_id().nanos_since_epoch();
+                            let Some(log_ns) = re_chunk::RowId::slice_from_arrow(row_id_array)
+                                .iter()
+                                .map(|row_id| row_id.nanos_since_epoch())
+                                .min()
+                            else {
+                                return;
+                            };
 
-                        let latency = chunk.latency_metadata();
+                            let chunk_creation_ns = chunk.chunk_id().nanos_since_epoch();
 
-                        let timestamp = |location| {
-                            latency
-                                .get(&location)
-                                .and_then(|time| time.duration_since(web_time::UNIX_EPOCH).ok())
-                                .map(|duration| duration.as_nanos())
-                        };
+                            let latency = chunk.latency_metadata();
 
-                        let sink_ns = timestamp(LatencyLocation::GrpcSink);
-                        let ipc_encode_ns = timestamp(LatencyLocation::IPCEncode);
-                        let ipc_decode_ns = timestamp(LatencyLocation::IPCDecode);
+                            let timestamp = |location| {
+                                latency
+                                    .get(&location)
+                                    .and_then(|time| time.duration_since(web_time::UNIX_EPOCH).ok())
+                                    .map(|duration| duration.as_nanos())
+                            };
 
-                        let measurement = ChunkLatencyMeasurement {
-                            store_id: store_id.clone(),
-                            chunk_id: chunk.chunk_id(),
+                            let sink_ns = timestamp(LatencyLocation::GrpcSink);
+                            let ipc_encode_ns = timestamp(LatencyLocation::IPCEncode);
+                            let ipc_decode_ns = timestamp(LatencyLocation::IPCDecode);
 
-                            log_ns: u128::from(log_ns),
-                            chunk_creation_ns: u128::from(chunk_creation_ns),
-                            sink_ns,
-                            ipc_encode_ns,
-                            ipc_decode_ns,
-                            ingest_ns,
-                        };
+                            let measurement = ChunkLatencyMeasurement {
+                                store_id: store_id.clone(),
+                                chunk_id: chunk.chunk_id(),
 
-                        println!("{:?}", measurement);
+                                log_ns: u128::from(log_ns),
+                                chunk_creation_ns: u128::from(chunk_creation_ns),
+                                sink_ns,
+                                ipc_encode_ns,
+                                ipc_decode_ns,
+                                ingest_ns,
+                            };
 
-                        self.chunk_latency_measurements.push(measurement);
+                            //println!("{:?}", measurement);
+
+                            self.chunk_latency_measurements.push(measurement);
+                        }
                     }
                 }
             }

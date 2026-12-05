@@ -88,6 +88,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )),
         )?;
     }
+    thread::sleep(Duration::from_secs(30));
+    rec.log("benchmark/stop", &rerun::Scalars::new([1.0]))?;
 
     Ok(())
 }
