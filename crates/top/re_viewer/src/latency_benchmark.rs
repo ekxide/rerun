@@ -56,13 +56,15 @@ pub(crate) struct LatencyStatistics {
 }
 
 impl LatencyStatistics {
-    pub fn from_samples(samples: Vec<u128>) -> Option<Self> {
+    pub fn from_samples(mut samples: Vec<u128>) -> Option<Self> {
         let count = samples.len();
 
         let min_ns = *samples.iter().min()?;
         let max_ns = *samples.iter().max()?;
 
         let mean_ns = samples.iter().map(|&value| value as f64).sum::<f64>() / count as f64;
+
+        samples.sort_unstable();
 
         // Median
         let median_ns = if count % 2 == 0 {
