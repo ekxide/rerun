@@ -664,6 +664,12 @@ pub enum Iceoryx2SinkError {
 pub struct Iceoryx2Sink {
     publisher:
         iceoryx2::port::publisher::Publisher<iceoryx2::service::ipc_threadsafe::Service, [u8], ()>,
+
+    service: iceoryx2::service::port_factory::publish_subscribe::PortFactory<
+        iceoryx2::service::ipc_threadsafe::Service,
+        [u8],
+        (),
+    >,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -689,7 +695,29 @@ impl Iceoryx2Sink {
             .backpressure_strategy(BackpressureStrategy::RetryUntilDelivered)
             .create()?;
 
-        Ok(Self { publisher })
+        Ok(Self { publisher, service })
+    }
+
+    /// Returns the number of subscribers connected to the service.
+    pub fn subscriber_count(&self) -> usize {
+        use iceoryx2::service::port_factory::PortFactory as _;
+
+        self.service.dynamic_config().number_of_subscribers()
+    }
+
+    /// Waits until a new subscriber connects to the service.
+    pub fn wait_for_new_subscriber(&self, previous_count: usize, timeout: Duration) -> bool {
+        let start = std::time::Instant::now();
+
+        while start.elapsed() < timeout {
+            if self.subscriber_count() > previous_count {
+                return true;
+            }
+
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        false
     }
 }
 

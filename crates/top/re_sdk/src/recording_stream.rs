@@ -154,6 +154,14 @@ pub enum RecordingStreamError {
     /// Invalid bind IP.
     #[error(transparent)]
     InvalidAddress(#[from] std::net::AddrParseError),
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error(transparent)]
+    Iceoryx2Sink(#[from] crate::sink::Iceoryx2SinkError),
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("Timed out waiting for the iceoryx2 Viewer subscriber")]
+    Iceoryx2SubscriberTimeout,
 }
 
 /// Results that can occur when creating/manipulating a [`RecordingStream`].
@@ -652,6 +660,52 @@ impl RecordingStreamBuilder {
             actual_port,
         );
         self.connect_grpc_opts(format!("rerun+http://{addr}/proxy"))
+    }
+
+    /// Spawns a Rerun Viewer configured to receive data over iceoryx2
+    /// and creates a RecordingStream using an Iceoryx2Sink.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Viewer cannot be started, the iceoryx2
+    /// sink cannot be created, or no new subscriber connects.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn spawn_iceoryx2_sink(self) -> RecordingStreamResult<RecordingStream> {
+        // Check whether Rerun logging is enabled.
+        if !self.is_enabled() {
+            re_log::debug!("Rerun disabled - call to spawn_iceoryx2_sink() ignored");
+            return Ok(RecordingStream::disabled());
+        }
+
+        // Respect the test override for saving recordings to disk.
+        if let Some(path) = forced_sink_path() {
+            return self.save(path);
+        }
+
+        // Create the iceoryx2 sink before starting the Viewer.
+        let sink = crate::log_sink::Iceoryx2Sink::new()?;
+
+        // Remember how many subscribers are already connected.
+        let previous_subscribers = sink.subscriber_count();
+
+        // Configure the Viewer to use the iceoryx2 data source.
+        let opts = crate::SpawnOptions {
+            executable_path: Some("target/release/rerun".into()),
+            extra_args: vec!["iceoryx2://rerun/iceoryx".into()],
+            new: true,
+            ..Default::default()
+        };
+
+        // Spawn a new Viewer process.
+        crate::spawn(&opts)?;
+
+        // Wait until the Viewer connects to the iceoryx2 service.
+        if !sink.wait_for_new_subscriber(previous_subscribers, Duration::from_secs(30)) {
+            return Err(RecordingStreamError::Iceoryx2SubscriberTimeout);
+        }
+
+        // Create the RecordingStream directly with the Iceoryx2Sink.
+        self.create_recording_stream("spawn_iceoryx2_sink", move || Ok(Box::new(sink)))
     }
 
     /// Returns whether or not logging is enabled, a [`StoreInfo`], the associated batcher
