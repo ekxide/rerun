@@ -679,12 +679,14 @@ impl Iceoryx2Sink {
         let service = node
             .service_builder(&"rerun/iceoryx".try_into()?)
             .publish_subscribe::<[u8]>()
-            .subscriber_max_buffer_size(128)
+            .subscriber_max_buffer_size(800)
+            .enable_safe_overflow(false)
             .open_or_create()?;
 
         let publisher = service
             .publisher_builder()
-            .initial_max_slice_len(1024 * 1024)
+            .initial_max_slice_len(10 * 1024 * 1024)
+            .backpressure_strategy(BackpressureStrategy::RetryUntilDelivered)
             .create()?;
 
         Ok(Self { publisher })

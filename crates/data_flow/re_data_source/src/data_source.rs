@@ -398,10 +398,11 @@ impl LogDataSource {
                 let service = node
                     .service_builder(&service_name.as_str().try_into()?)
                     .publish_subscribe::<[u8]>()
-                    .subscriber_max_buffer_size(128)
+                    .subscriber_max_buffer_size(800)
+                    .enable_safe_overflow(false)
                     .open_or_create()?;
 
-                let subscriber = service.subscriber_builder().buffer_size(128).create()?;
+                let subscriber = service.subscriber_builder().buffer_size(800).create()?;
 
                 let (tx, rx) = re_log_channel::log_channel(re_log_channel::LogSource::Iceoryx2 {
                     service_name: service_name.clone(),
