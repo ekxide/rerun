@@ -304,10 +304,20 @@ impl App {
         // introduced by `RrdManifest` / `RrdManifestComplete` messages.
         let entity_db = store_hub.entity_db_entry(store_id);
         let was_empty = entity_db.num_physical_chunks() == 0;
+
+        let ingest_start_ns = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
         let entity_db_add_result = entity_db.add_log_msg(msg);
 
         match entity_db_add_result {
             Ok(store_events) => {
+                let ingest_end_ns = web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos();
                 self.process_store_events_for_db(store_hub, store_id, &store_events);
                 if self.latency_benchmark_active {
                     let ingest_ns = web_time::SystemTime::now()
@@ -360,6 +370,8 @@ impl App {
                                 ipc_encode_ns,
                                 ipc_decode_ns,
                                 ingest_ns,
+                                ingest_start_ns,
+                                ingest_end_ns,
                             };
 
                             //println!("{:?}", measurement);

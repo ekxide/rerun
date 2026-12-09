@@ -14,10 +14,20 @@ pub(crate) struct ChunkLatencyMeasurement {
     pub ipc_encode_ns: Option<u128>,
     pub ipc_decode_ns: Option<u128>,
     pub ingest_ns: u128,
+    pub ingest_start_ns: u128,
+    pub ingest_end_ns: u128,
 }
 impl ChunkLatencyMeasurement {
     pub fn batch_latency_ns(&self) -> Option<u128> {
         self.chunk_creation_ns.checked_sub(self.log_ns)
+    }
+
+    pub fn decode_to_ingest_latency_ns(&self) -> Option<u128> {
+        self.ingest_start_ns.checked_sub(self.ipc_decode_ns?)
+    }
+
+    pub fn database_insertion_latency_ns(&self) -> Option<u128> {
+        self.ingest_ns.checked_sub(self.ingest_start_ns)
     }
 
     pub fn chunk_to_sink_latency_ns(&self) -> Option<u128> {
@@ -42,6 +52,10 @@ impl ChunkLatencyMeasurement {
 
     pub fn end_to_end_latency_ns(&self) -> Option<u128> {
         self.ingest_ns.checked_sub(self.log_ns)
+    }
+
+    pub fn store_event_processing_latency_ns(&self) -> Option<u128> {
+        self.ingest_ns.checked_sub(self.ingest_end_ns)
     }
 }
 
@@ -103,6 +117,9 @@ pub(crate) struct BenchmarkStatistics {
     pub sink_to_decode: Option<LatencyStatistics>,
     pub viewer_ingest: Option<LatencyStatistics>,
     pub end_to_end: Option<LatencyStatistics>,
+    pub decode_to_ingest: Option<LatencyStatistics>,
+    pub database_insertion: Option<LatencyStatistics>,
+    pub store_event_processing: Option<LatencyStatistics>,
 }
 
 impl BenchmarkStatistics {
@@ -119,6 +136,11 @@ impl BenchmarkStatistics {
             sink_to_decode: calculate(ChunkLatencyMeasurement::sink_to_decode_latency_ns),
             viewer_ingest: calculate(ChunkLatencyMeasurement::viewer_ingest_latency_ns),
             end_to_end: calculate(ChunkLatencyMeasurement::end_to_end_latency_ns),
+            decode_to_ingest: calculate(ChunkLatencyMeasurement::decode_to_ingest_latency_ns),
+            database_insertion: calculate(ChunkLatencyMeasurement::database_insertion_latency_ns),
+            store_event_processing: calculate(
+                ChunkLatencyMeasurement::store_event_processing_latency_ns,
+            ),
         }
     }
     pub fn export_csv(&self, path: &str) -> io::Result<()> {
@@ -135,6 +157,9 @@ impl BenchmarkStatistics {
             ("sink_to_encode", &self.sink_to_encode),
             ("encode_to_decode", &self.encode_to_decode),
             ("sink_to_decode", &self.sink_to_decode),
+            ("decode_to_ingest", &self.decode_to_ingest),
+            ("database_insertion", &self.database_insertion),
+            ("store_event_processing", &self.store_event_processing),
             ("viewer_ingest", &self.viewer_ingest),
             ("end_to_end", &self.end_to_end),
         ];
