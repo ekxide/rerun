@@ -16,6 +16,9 @@ pub(crate) struct ChunkLatencyMeasurement {
     pub ingest_ns: u128,
     pub ingest_start_ns: u128,
     pub ingest_end_ns: u128,
+
+    pub num_rows: usize,
+    pub payload_bytes: usize,
 }
 impl ChunkLatencyMeasurement {
     pub fn batch_latency_ns(&self) -> Option<u128> {
@@ -69,6 +72,23 @@ pub(crate) struct LatencyStatistics {
     pub std_dev_ns: f64,
 }
 
+#[derive(Debug)]
+pub struct ThroughputStatistics {
+    pub total_chunks: usize,
+    pub total_rows: usize,
+    pub total_payload_bytes: usize,
+
+    pub duration_secs: f64,
+
+    pub chunks_per_sec: f64,
+    pub rows_per_sec: f64,
+    pub payload_mib_per_sec: f64,
+
+    pub sender_mib_per_sec: Option<f64>,
+    pub receiver_mib_per_sec: Option<f64>,
+    pub ingest_mib_per_sec: Option<f64>,
+}
+
 impl LatencyStatistics {
     pub fn from_samples(mut samples: Vec<u128>) -> Option<Self> {
         let count = samples.len();
@@ -105,6 +125,111 @@ impl LatencyStatistics {
             median_ns,
             std_dev_ns,
         })
+    }
+}
+
+impl ThroughputStatistics {
+    pub fn from_measurements(measurements: &[ChunkLatencyMeasurement]) -> Option<Self> {
+        let start_ns = measurements.iter().map(|m| m.log_ns).min()?;
+
+        let end_ns = measurements.iter().map(|m| m.ingest_ns).max()?;
+
+        let duration_ns = end_ns.checked_sub(start_ns)?;
+        let duration_secs = duration_ns as f64 / 1_000_000_000.0;
+
+        if duration_secs <= 0.0 {
+            return None;
+        }
+
+        let total_chunks = measurements.len();
+
+        let total_rows: usize = measurements.iter().map(|m| m.num_rows).sum();
+
+        let total_payload_bytes: usize = measurements.iter().map(|m| m.payload_bytes).sum();
+
+        Some(Self {
+            total_chunks,
+            total_rows,
+            total_payload_bytes,
+            duration_secs,
+
+            chunks_per_sec: total_chunks as f64 / duration_secs,
+
+            rows_per_sec: total_rows as f64 / duration_secs,
+
+            payload_mib_per_sec: total_payload_bytes as f64 / (1024.0 * 1024.0) / duration_secs,
+
+            sender_mib_per_sec: Self::calculate_throughput(measurements, |m| m.sink_ns),
+
+            receiver_mib_per_sec: Self::calculate_throughput(measurements, |m| m.ipc_decode_ns),
+
+            ingest_mib_per_sec: Self::calculate_throughput(measurements, |m| Some(m.ingest_ns)),
+        })
+    }
+
+    fn calculate_throughput(
+        measurements: &[ChunkLatencyMeasurement],
+        timestamp: impl Fn(&ChunkLatencyMeasurement) -> Option<u128>,
+    ) -> Option<f64> {
+        let mut start_ns = u128::MAX;
+        let mut end_ns = 0;
+        let mut total_bytes = 0usize;
+        let mut count = 0usize;
+
+        for measurement in measurements {
+            if let Some(ns) = timestamp(measurement) {
+                start_ns = start_ns.min(ns);
+                end_ns = end_ns.max(ns);
+
+                total_bytes += measurement.payload_bytes;
+                count += 1;
+            }
+        }
+
+        if count < 2 {
+            return None;
+        }
+
+        let duration_ns = end_ns.checked_sub(start_ns)?;
+
+        if duration_ns == 0 {
+            return None;
+        }
+
+        let duration_secs = duration_ns as f64 / 1_000_000_000.0;
+
+        Some(total_bytes as f64 / (1024.0 * 1024.0) / duration_secs)
+    }
+
+    pub fn export_csv(&self, path: &str) -> std::io::Result<()> {
+        use std::io::Write;
+
+        let mut file = std::fs::File::create(path)?;
+
+        writeln!(file, "metric,value")?;
+
+        writeln!(file, "total_chunks,{}", self.total_chunks)?;
+        writeln!(file, "total_rows,{}", self.total_rows)?;
+        writeln!(file, "total_payload_bytes,{}", self.total_payload_bytes)?;
+
+        writeln!(file, "duration_secs,{}", self.duration_secs)?;
+        writeln!(file, "chunks_per_sec,{}", self.chunks_per_sec)?;
+        writeln!(file, "rows_per_sec,{}", self.rows_per_sec)?;
+        writeln!(file, "payload_mib_per_sec,{}", self.payload_mib_per_sec)?;
+
+        for (metric, value) in [
+            ("sender_mib_per_sec", self.sender_mib_per_sec),
+            ("receiver_mib_per_sec", self.receiver_mib_per_sec),
+            ("ingest_mib_per_sec", self.ingest_mib_per_sec),
+        ] {
+            if let Some(value) = value {
+                writeln!(file, "{metric},{value}")?;
+            } else {
+                writeln!(file, "{metric},")?;
+            }
+        }
+
+        Ok(())
     }
 }
 

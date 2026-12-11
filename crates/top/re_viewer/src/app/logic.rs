@@ -1,6 +1,6 @@
 use std::str::FromStr as _;
 
-use crate::latency_benchmark::ChunkLatencyMeasurement;
+use crate::latency_benchmark::{ChunkLatencyMeasurement, ThroughputStatistics};
 use ahash::HashMap;
 use re_entity_db::LogSource;
 use re_log_channel::{
@@ -330,9 +330,15 @@ impl App {
 
                         if entity_path.trim_start_matches('/') == "benchmark/stop" {
                             self.latency_benchmark_active = false;
-
                             if let Err(err) = self.export_latency_benchmark("benchmark.csv") {
                                 re_log::error!("Failed to export benchmark: {err}");
+                            }
+                            if let Some(stats) = ThroughputStatistics::from_measurements(
+                                &self.chunk_latency_measurements,
+                            ) {
+                                if let Err(err) = stats.export_csv("benchmark_throughput.csv") {
+                                    re_log::error!("Failed to export throughput benchmark: {err}");
+                                }
                             }
                         } else {
                             let (_, row_id_array) = chunk.row_id_column();
@@ -360,6 +366,14 @@ impl App {
                             let ipc_encode_ns = timestamp(LatencyLocation::IPCEncode);
                             let ipc_decode_ns = timestamp(LatencyLocation::IPCDecode);
 
+                            let num_rows = chunk.num_rows();
+
+                            let payload_bytes = chunk
+                                .columns()
+                                .iter()
+                                .map(|column| column.get_buffer_memory_size())
+                                .sum::<usize>();
+
                             let measurement = ChunkLatencyMeasurement {
                                 store_id: store_id.clone(),
                                 chunk_id: chunk.chunk_id(),
@@ -372,6 +386,9 @@ impl App {
                                 ingest_ns,
                                 ingest_start_ns,
                                 ingest_end_ns,
+
+                                num_rows,
+                                payload_bytes,
                             };
 
                             //println!("{:?}", measurement);
