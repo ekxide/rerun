@@ -2,6 +2,7 @@ use std::str::FromStr as _;
 
 use crate::latency_benchmark::{ChunkLatencyMeasurement, ThroughputStatistics};
 use ahash::HashMap;
+use arrow::array::{Array, Float64Array, ListArray};
 use re_entity_db::LogSource;
 use re_log_channel::{
     BlueprintTarget, DataSourceMessage, DefaultBlueprintRegistration, RecordingOpenBehavior,
@@ -329,16 +330,43 @@ impl App {
                         let entity_path = chunk.entity_path().to_string();
 
                         if entity_path.trim_start_matches('/') == "benchmark/stop" {
+                            let total_logged_rows = chunk.columns().iter().find_map(|column| {
+                                let list = column.as_any().downcast_ref::<ListArray>()?;
+
+                                let values =
+                                    list.values().as_any().downcast_ref::<Float64Array>()?;
+
+                                if values.is_empty() || values.is_null(0) {
+                                    return None;
+                                }
+
+                                let value = values.value(0);
+
+                                if !value.is_finite() || value < 0.0 || value.fract() != 0.0 {
+                                    return None;
+                                }
+
+                                Some(value as usize)
+                            });
+
+                            println!("Total logged rows: {total_logged_rows:?}");
                             self.latency_benchmark_active = false;
                             if let Err(err) = self.export_latency_benchmark("benchmark.csv") {
                                 re_log::error!("Failed to export benchmark: {err}");
                             }
-                            if let Some(stats) = ThroughputStatistics::from_measurements(
-                                &self.chunk_latency_measurements,
-                            ) {
-                                if let Err(err) = stats.export_csv("benchmark_throughput.csv") {
-                                    re_log::error!("Failed to export throughput benchmark: {err}");
+                            if let Some(total_logged_rows) = total_logged_rows {
+                                if let Some(stats) = ThroughputStatistics::from_measurements(
+                                    &self.chunk_latency_measurements,
+                                    total_logged_rows,
+                                ) {
+                                    if let Err(err) = stats.export_csv("benchmark_throughput.csv") {
+                                        re_log::error!(
+                                            "Failed to export throughput benchmark: {err}"
+                                        );
+                                    }
                                 }
+                            } else {
+                                re_log::error!("Could not read total logged rows from stop signal");
                             }
                         } else {
                             let (_, row_id_array) = chunk.row_id_column();
@@ -374,6 +402,11 @@ impl App {
                                 .map(|column| column.get_buffer_memory_size())
                                 .sum::<usize>();
 
+                            let path = entity_path.trim_start_matches('/');
+
+                            let is_benchmark_data =
+                                path.starts_with("dna/") || path == "benchmark/camera";
+
                             let measurement = ChunkLatencyMeasurement {
                                 store_id: store_id.clone(),
                                 chunk_id: chunk.chunk_id(),
@@ -389,6 +422,8 @@ impl App {
 
                                 num_rows,
                                 payload_bytes,
+
+                                is_benchmark_data,
                             };
 
                             //println!("{:?}", measurement);

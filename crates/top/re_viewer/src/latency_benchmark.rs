@@ -19,6 +19,8 @@ pub(crate) struct ChunkLatencyMeasurement {
 
     pub num_rows: usize,
     pub payload_bytes: usize,
+
+    pub is_benchmark_data: bool,
 }
 impl ChunkLatencyMeasurement {
     pub fn batch_latency_ns(&self) -> Option<u128> {
@@ -87,6 +89,10 @@ pub struct ThroughputStatistics {
     pub sender_mib_per_sec: Option<f64>,
     pub receiver_mib_per_sec: Option<f64>,
     pub ingest_mib_per_sec: Option<f64>,
+
+    pub total_logged_rows: usize,
+    pub missing_rows: usize,
+    pub data_completeness_percent: Option<f64>,
 }
 
 impl LatencyStatistics {
@@ -129,7 +135,15 @@ impl LatencyStatistics {
 }
 
 impl ThroughputStatistics {
-    pub fn from_measurements(measurements: &[ChunkLatencyMeasurement]) -> Option<Self> {
+    pub fn from_measurements(
+        measurements: &[ChunkLatencyMeasurement],
+        total_logged_rows: usize,
+    ) -> Option<Self> {
+        let measurements: Vec<_> = measurements
+            .iter()
+            .filter(|m| m.is_benchmark_data)
+            .collect();
+
         let start_ns = measurements.iter().map(|m| m.log_ns).min()?;
 
         let end_ns = measurements.iter().map(|m| m.ingest_ns).max()?;
@@ -145,6 +159,14 @@ impl ThroughputStatistics {
 
         let total_rows: usize = measurements.iter().map(|m| m.num_rows).sum();
 
+        let missing_rows = total_logged_rows.saturating_sub(total_rows);
+
+        let data_completeness_percent = if total_logged_rows > 0 {
+            Some(total_rows as f64 / total_logged_rows as f64 * 100.0)
+        } else {
+            None
+        };
+
         let total_payload_bytes: usize = measurements.iter().map(|m| m.payload_bytes).sum();
 
         Some(Self {
@@ -153,22 +175,26 @@ impl ThroughputStatistics {
             total_payload_bytes,
             duration_secs,
 
+            total_logged_rows,
+            missing_rows,
+            data_completeness_percent,
+
             chunks_per_sec: total_chunks as f64 / duration_secs,
 
             rows_per_sec: total_rows as f64 / duration_secs,
 
             payload_mib_per_sec: total_payload_bytes as f64 / (1024.0 * 1024.0) / duration_secs,
 
-            sender_mib_per_sec: Self::calculate_throughput(measurements, |m| m.sink_ns),
+            sender_mib_per_sec: Self::calculate_throughput(&measurements, |m| m.sink_ns),
 
-            receiver_mib_per_sec: Self::calculate_throughput(measurements, |m| m.ipc_decode_ns),
+            receiver_mib_per_sec: Self::calculate_throughput(&measurements, |m| m.ipc_decode_ns),
 
-            ingest_mib_per_sec: Self::calculate_throughput(measurements, |m| Some(m.ingest_ns)),
+            ingest_mib_per_sec: Self::calculate_throughput(&measurements, |m| Some(m.ingest_ns)),
         })
     }
 
     fn calculate_throughput(
-        measurements: &[ChunkLatencyMeasurement],
+        measurements: &[&ChunkLatencyMeasurement],
         timestamp: impl Fn(&ChunkLatencyMeasurement) -> Option<u128>,
     ) -> Option<f64> {
         let mut start_ns = u128::MAX;
@@ -227,6 +253,16 @@ impl ThroughputStatistics {
             } else {
                 writeln!(file, "{metric},")?;
             }
+        }
+
+        writeln!(file, "total_logged_rows,{}", self.total_logged_rows)?;
+
+        writeln!(file, "missing_rows,{}", self.missing_rows)?;
+
+        if let Some(value) = self.data_completeness_percent {
+            writeln!(file, "data_completeness_percent,{value}")?;
+        } else {
+            writeln!(file, "data_completeness_percent,")?;
         }
 
         Ok(())
