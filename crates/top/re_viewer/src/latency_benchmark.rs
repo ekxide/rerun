@@ -200,11 +200,18 @@ impl ThroughputStatistics {
         let mut start_ns = u128::MAX;
         let mut end_ns = 0;
         let mut total_bytes = 0usize;
+        let mut first_chunk_bytes = 0usize;
         let mut count = 0usize;
 
         for measurement in measurements {
             if let Some(ns) = timestamp(measurement) {
-                start_ns = start_ns.min(ns);
+                if ns < start_ns {
+                    start_ns = ns;
+                    first_chunk_bytes = measurement.payload_bytes;
+                } else if ns == start_ns {
+                    first_chunk_bytes += measurement.payload_bytes;
+                }
+
                 end_ns = end_ns.max(ns);
 
                 total_bytes += measurement.payload_bytes;
@@ -224,7 +231,10 @@ impl ThroughputStatistics {
 
         let duration_secs = duration_ns as f64 / 1_000_000_000.0;
 
-        Some(total_bytes as f64 / (1024.0 * 1024.0) / duration_secs)
+        // Exclude bytes at the start of the measurement interval.
+        let measured_bytes = total_bytes.checked_sub(first_chunk_bytes)?;
+
+        Some(measured_bytes as f64 / (1024.0 * 1024.0) / duration_secs)
     }
 
     pub fn export_csv(&self, path: &str) -> std::io::Result<()> {

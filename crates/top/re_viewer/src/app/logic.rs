@@ -405,7 +405,7 @@ impl App {
                             let path = entity_path.trim_start_matches('/');
 
                             let is_benchmark_data =
-                                path.starts_with("dna/") || path == "benchmark/camera";
+                                path.starts_with("dna/") || path.starts_with("benchmark/camera_");
 
                             let measurement = ChunkLatencyMeasurement {
                                 store_id: store_id.clone(),
